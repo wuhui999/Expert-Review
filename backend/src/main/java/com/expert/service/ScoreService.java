@@ -83,8 +83,18 @@ public class ScoreService {
         if (project == null) {
             throw new BusinessException("项目不存在");
         }
-        if (!"ACTIVE".equals(project.getStatus())) {
+        if (!"ACTIVE".equals(project.getStatus()) && !"COMPLETED".equals(project.getStatus())) {
             throw new BusinessException("项目当前状态不允许评分");
+        }
+        if ("COMPLETED".equals(project.getStatus())) {
+            boolean hasRejected = scoreRecordMapper.selectCount(
+                    new LambdaQueryWrapper<ScoreRecord>()
+                            .eq(ScoreRecord::getProjectId, projectId)
+                            .eq(ScoreRecord::getExpertId, expertId)
+                            .eq(ScoreRecord::getStatus, "REJECTED")) > 0;
+            if (!hasRejected) {
+                throw new BusinessException("项目当前状态不允许评分");
+            }
         }
 
         ScoreItem item = scoreItemMapper.selectById(request.getScoreItemId());
@@ -119,9 +129,7 @@ public class ScoreService {
             saveHistory(record, request, expertId);
             record.setScore(request.getScore());
             record.setComment(request.getComment() != null ? request.getComment() : "");
-            if (!"REJECTED".equals(record.getStatus())) {
-                record.setStatus("DRAFT");
-            }
+            record.setStatus("DRAFT");
             scoreRecordMapper.updateById(record);
         }
 
@@ -147,6 +155,9 @@ public class ScoreService {
             if (record.getScore() == null) {
                 throw new BusinessException("存在未评分的评分项，请先完成评分");
             }
+            if ("APPROVED".equals(record.getStatus())) {
+                continue;
+            }
             record.setStatus("SUBMITTED");
             record.setSubmitTime(LocalDateTime.now());
             scoreRecordMapper.updateById(record);
@@ -157,8 +168,15 @@ public class ScoreService {
                         .eq(ProjectExpert::getProjectId, projectId)
                         .eq(ProjectExpert::getExpertId, expertId));
         if (pe != null) {
-            pe.setStatus("COMPLETED");
-            pe.setCompleteTime(LocalDateTime.now());
+            boolean allApprovedOrSubmitted = records.stream()
+                    .allMatch(r -> "APPROVED".equals(r.getStatus()) || "SUBMITTED".equals(r.getStatus()));
+            if (allApprovedOrSubmitted) {
+                pe.setStatus("COMPLETED");
+                pe.setCompleteTime(LocalDateTime.now());
+            } else {
+                pe.setStatus("IN_PROGRESS");
+                pe.setCompleteTime(null);
+            }
             projectExpertMapper.updateById(pe);
         }
 
@@ -201,7 +219,14 @@ public class ScoreService {
                         .eq(ProjectExpert::getExpertId, record.getExpertId()));
         if (pe != null) {
             pe.setStatus("IN_PROGRESS");
+            pe.setCompleteTime(null);
             projectExpertMapper.updateById(pe);
+        }
+
+        ReviewProject project = projectMapper.selectById(record.getProjectId());
+        if (project != null && "COMPLETED".equals(project.getStatus())) {
+            project.setStatus("ACTIVE");
+            projectMapper.updateById(project);
         }
 
         SysNotification notification = new SysNotification();
