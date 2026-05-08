@@ -534,6 +534,8 @@ tbody tr:last-child td { border-bottom: none; }
     transition: var(--transition);
 }
 .score-panel:hover { box-shadow: var(--shadow-md); }
+.score-panel-locked { background: #f8fafc; opacity: 0.85; }
+.score-panel-locked:hover { box-shadow: none; }
 .score-panel-header {
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 12px;
