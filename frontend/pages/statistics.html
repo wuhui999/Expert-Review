@@ -1,0 +1,522 @@
+<!-- Statistics Page -->
+<div class="tabs" id="statsTabs">
+    <div class="tab-item active" onclick="switchStatsTab('overview')">综合概览</div>
+    <div class="tab-item" onclick="switchStatsTab('project')">项目分析</div>
+    <div class="tab-item" onclick="switchStatsTab('expert')">专家工作量</div>
+    <div class="tab-item" onclick="switchStatsTab('custom')">自定义报表</div>
+</div>
+
+<div id="statsOverview">
+    <div class="chart-grid">
+        <div class="card">
+            <div class="card-header">
+                <h3>项目状态分布</h3>
+                <div class="btn-group">
+                    <button class="btn btn-outline btn-sm" onclick="exportExcel('overview')">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                        导出Excel
+                    </button>
+                    <button class="btn btn-outline btn-sm" onclick="exportPDF()">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        导出PDF
+                    </button>
+                </div>
+            </div>
+            <div class="card-body"><div id="overviewPieChart" class="chart-container"></div></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h3>项目平均得分对比</h3></div>
+            <div class="card-body"><div id="overviewBarChart" class="chart-container"></div></div>
+        </div>
+    </div>
+</div>
+
+<div id="statsProject" style="display:none;">
+    <div class="toolbar" style="margin-bottom:16px;">
+        <div class="toolbar-left">
+            <select class="filter-select" id="statsProjectSelect" onchange="loadProjectStats()" style="min-width:280px;">
+                <option value="">请选择项目</option>
+            </select>
+        </div>
+        <div class="toolbar-right">
+            <button class="btn btn-outline btn-sm" onclick="exportExcel('project')">导出Excel</button>
+        </div>
+    </div>
+    <div id="projectStatsContent">
+        <div class="empty-state" style="padding:40px;"><h4>请选择一个项目查看详细统计</h4></div>
+    </div>
+</div>
+
+<div id="statsExpert" style="display:none;">
+    <div class="card">
+        <div class="card-header">
+            <h3>专家工作量统计</h3>
+            <button class="btn btn-outline btn-sm" onclick="exportExcel('expert')">导出Excel</button>
+        </div>
+        <div class="card-body"><div id="expertWorkloadChart" class="chart-container"></div></div>
+    </div>
+    <div class="card" style="margin-top:20px;">
+        <div class="card-body" style="padding:0;">
+            <table>
+                <thead><tr><th>专家姓名</th><th>总项目数</th><th>已完成</th><th>待完成</th><th>完成率</th></tr></thead>
+                <tbody id="expertWorkloadBody"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div id="statsCustom" style="display:none;">
+    <div class="card">
+        <div class="card-header">
+            <h3>自定义报表生成器</h3>
+            <div class="btn-group">
+                <button class="btn btn-outline btn-sm" onclick="exportExcel('custom')">导出Excel</button>
+                <button class="btn btn-primary btn-sm" onclick="generateCustomReport()">生成报表</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="form-row" style="gap:16px;flex-wrap:wrap;">
+                <div class="form-group" style="flex:1;min-width:200px;">
+                    <label>报表类型</label>
+                    <select class="form-control" id="customReportType" onchange="toggleCustomFields()">
+                        <option value="project_scores">项目评分汇总</option>
+                        <option value="expert_detail">专家评分明细</option>
+                        <option value="score_comparison">评分对比分析</option>
+                        <option value="progress_report">评审进度报告</option>
+                    </select>
+                </div>
+                <div class="form-group" style="flex:1;min-width:200px;">
+                    <label>项目筛选</label>
+                    <select class="form-control" id="customProjectFilter">
+                        <option value="">全部项目</option>
+                    </select>
+                </div>
+                <div class="form-group" style="flex:1;min-width:200px;">
+                    <label>状态筛选</label>
+                    <select class="form-control" id="customStatusFilter">
+                        <option value="">全部状态</option>
+                        <option value="ACTIVE">进行中</option>
+                        <option value="COMPLETED">已完成</option>
+                        <option value="ARCHIVED">已归档</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="card" style="margin-top:16px;">
+        <div class="card-body" style="padding:0;">
+            <div id="customReportContent">
+                <div class="empty-state" style="padding:40px;"><h4>请选择报表类型并点击"生成报表"</h4></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+var overallData = null;
+var projectStatsData = null;
+var expertWorkloadData = null;
+
+function switchStatsTab(tab) {
+    document.querySelectorAll('#statsTabs .tab-item').forEach(t => t.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById('statsOverview').style.display = tab === 'overview' ? 'block' : 'none';
+    document.getElementById('statsProject').style.display = tab === 'project' ? 'block' : 'none';
+    document.getElementById('statsExpert').style.display = tab === 'expert' ? 'block' : 'none';
+    document.getElementById('statsCustom').style.display = tab === 'custom' ? 'block' : 'none';
+
+    if (tab === 'expert') loadExpertWorkload();
+    if (tab === 'project') loadProjectList();
+    if (tab === 'custom') loadCustomProjectFilter();
+}
+
+(async function() {
+    try {
+        const res = await api.getOverallStats();
+        overallData = res.data;
+        renderOverviewCharts(overallData);
+    } catch(e) {}
+})();
+
+function renderOverviewCharts(data) {
+    // Pie chart
+    const statusDist = data.projectStatusDistribution || {};
+    const statusLabels = { DRAFT: '草稿', ACTIVE: '进行中', COMPLETED: '已完成', ARCHIVED: '已归档' };
+    const statusColors = { DRAFT: '#94a3b8', ACTIVE: '#2563eb', COMPLETED: '#16a34a', ARCHIVED: '#0891b2' };
+    const pieData = Object.entries(statusDist).map(([k, v]) => ({
+        name: statusLabels[k] || k, value: v,
+        itemStyle: { color: statusColors[k] || '#94a3b8' }
+    }));
+
+    if (document.getElementById('overviewPieChart')) {
+        const chart1 = echarts.init(document.getElementById('overviewPieChart'));
+        chart1.setOption({
+            tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+            legend: { bottom: 10 },
+            series: [{
+                type: 'pie', radius: ['40%', '65%'], center: ['50%', '45%'],
+                label: { show: true, formatter: '{b}\n{c}个' },
+                data: pieData.length > 0 ? pieData : [{ name: '暂无', value: 1, itemStyle: { color: '#e2e8f0' } }]
+            }]
+        });
+        window.addEventListener('resize', () => chart1.resize());
+    }
+
+    // Bar chart
+    const projectScores = data.projectScores || [];
+    if (document.getElementById('overviewBarChart')) {
+        const chart2 = echarts.init(document.getElementById('overviewBarChart'));
+        chart2.setOption({
+            tooltip: { trigger: 'axis' },
+            grid: { left: 60, right: 30, top: 30, bottom: 80 },
+            xAxis: {
+                type: 'category',
+                data: projectScores.map(p => p.projectName.length > 8 ? p.projectName.substring(0, 8) + '...' : p.projectName),
+                axisLabel: { rotate: 30, fontSize: 12 }
+            },
+            yAxis: { type: 'value', name: '平均总分' },
+            series: [{
+                type: 'bar', data: projectScores.map(p => p.avgTotalScore),
+                itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+                barMaxWidth: 50
+            }]
+        });
+        window.addEventListener('resize', () => chart2.resize());
+    }
+}
+
+async function loadProjectList() {
+    try {
+        const res = await api.getProjects({ page: 1, size: 100 });
+        const select = document.getElementById('statsProjectSelect');
+        const existing = select.querySelectorAll('option:not(:first-child)');
+        existing.forEach(o => o.remove());
+        (res.data.records || []).forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = p.name;
+            select.appendChild(opt);
+        });
+    } catch(e) {}
+}
+
+async function loadProjectStats() {
+    const projectId = document.getElementById('statsProjectSelect').value;
+    if (!projectId) return;
+
+    try {
+        const res = await api.getProjectStats(projectId);
+        projectStatsData = res.data;
+        renderProjectStats(projectStatsData);
+    } catch(e) {}
+}
+
+function renderProjectStats(data) {
+    const content = document.getElementById('projectStatsContent');
+    const itemStats = data.itemStats || [];
+    const expertStats = data.expertStats || [];
+
+    let html = `
+    <div class="stats-grid" style="margin-bottom:20px;">
+        <div class="stat-card">
+            <div class="stat-icon blue"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
+            <div class="stat-info"><h4>${data.totalExperts || 0}</h4><p>参评专家</p></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon green"><svg viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+            <div class="stat-info"><h4>${data.completedExperts || 0}</h4><p>已完成</p></div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon orange"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+            <div class="stat-info"><h4>${data.progressRate || 0}%</h4><p>完成率</p></div>
+        </div>
+    </div>
+    <div class="chart-grid">
+        <div class="card">
+            <div class="card-header"><h3>评分项平均分</h3></div>
+            <div class="card-body"><div id="projectItemChart" class="chart-container"></div></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h3>专家评分对比</h3></div>
+            <div class="card-body"><div id="projectExpertChart" class="chart-container"></div></div>
+        </div>
+    </div>`;
+
+    content.innerHTML = html;
+
+    // Item chart
+    if (document.getElementById('projectItemChart')) {
+        const chart = echarts.init(document.getElementById('projectItemChart'));
+        chart.setOption({
+            tooltip: { trigger: 'axis' },
+            grid: { left: 60, right: 30, top: 30, bottom: 40 },
+            xAxis: { type: 'category', data: itemStats.map(i => i.name) },
+            yAxis: { type: 'value', name: '平均分' },
+            series: [
+                { name: '平均分', type: 'bar', data: itemStats.map(i => i.avgScore), itemStyle: { color: '#2563eb', borderRadius: [4,4,0,0] } },
+                { name: '满分', type: 'line', data: itemStats.map(i => i.maxScore), itemStyle: { color: '#dc2626' }, lineStyle: { type: 'dashed' } }
+            ]
+        });
+        window.addEventListener('resize', () => chart.resize());
+    }
+
+    // Expert chart
+    if (document.getElementById('projectExpertChart')) {
+        const chart = echarts.init(document.getElementById('projectExpertChart'));
+        chart.setOption({
+            tooltip: { trigger: 'axis' },
+            grid: { left: 60, right: 30, top: 30, bottom: 40 },
+            xAxis: { type: 'category', data: expertStats.map(e => e.expertName) },
+            yAxis: { type: 'value', name: '总分' },
+            series: [{
+                name: '总分', type: 'bar', data: expertStats.map(e => e.totalScore),
+                itemStyle: { color: '#16a34a', borderRadius: [4,4,0,0] }
+            }]
+        });
+        window.addEventListener('resize', () => chart.resize());
+    }
+}
+
+async function loadExpertWorkload() {
+    try {
+        const res = await api.getExpertWorkload();
+        expertWorkloadData = res.data || [];
+
+        const tbody = document.getElementById('expertWorkloadBody');
+        if (expertWorkloadData.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">暂无数据</td></tr>';
+        } else {
+            tbody.innerHTML = expertWorkloadData.map(e => `<tr>
+                <td><strong>${escapeHtml(e.expertName)}</strong></td>
+                <td>${e.totalProjects}</td>
+                <td>${e.completedProjects}</td>
+                <td>${e.pendingProjects}</td>
+                <td>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <div class="progress-bar" style="width:80px;"><div class="progress-fill" style="width:${e.completionRate}%"></div></div>
+                        <span>${e.completionRate}%</span>
+                    </div>
+                </td>
+            </tr>`).join('');
+        }
+
+        // Workload chart
+        if (document.getElementById('expertWorkloadChart')) {
+            const chart = echarts.init(document.getElementById('expertWorkloadChart'));
+            chart.setOption({
+                tooltip: { trigger: 'axis' },
+                legend: { top: 0 },
+                grid: { left: 60, right: 30, top: 40, bottom: 40 },
+                xAxis: { type: 'category', data: expertWorkloadData.map(e => e.expertName) },
+                yAxis: { type: 'value', name: '项目数' },
+                series: [
+                    { name: '已完成', type: 'bar', stack: 'total', data: expertWorkloadData.map(e => e.completedProjects), itemStyle: { color: '#16a34a' } },
+                    { name: '待完成', type: 'bar', stack: 'total', data: expertWorkloadData.map(e => e.pendingProjects), itemStyle: { color: '#f59e0b', borderRadius: [4,4,0,0] } }
+                ]
+            });
+            window.addEventListener('resize', () => chart.resize());
+        }
+    } catch(e) {}
+}
+
+function exportExcel(type) {
+    try {
+        let data = [];
+        let filename = '统计数据';
+
+        if (type === 'overview' && overallData) {
+            const ps = overallData.projectScores || [];
+            data = ps.map(p => ({ '项目名称': p.projectName, '平均总分': p.avgTotalScore, '参评专家数': p.expertCount }));
+            filename = '项目综合统计';
+        } else if (type === 'project' && projectStatsData) {
+            const items = projectStatsData.itemStats || [];
+            data = items.map(i => ({
+                '评分项': i.name, '平均分': i.avgScore, '最高分': i.maxScoreValue,
+                '最低分': i.minScore, '满分': i.maxScore, '评分人数': i.count
+            }));
+            filename = (projectStatsData.projectName || '项目') + '_评分统计';
+        } else if (type === 'expert' && expertWorkloadData) {
+            data = expertWorkloadData.map(e => ({
+                '专家姓名': e.expertName, '总项目数': e.totalProjects,
+                '已完成': e.completedProjects, '待完成': e.pendingProjects,
+                '完成率': e.completionRate + '%'
+            }));
+            filename = '专家工作量统计';
+        } else if (type === 'custom' && customReportData && customReportData.length > 0) {
+            data = customReportData;
+            var reportTypeMap = { project_scores: '项目评分汇总', expert_detail: '专家评分明细', score_comparison: '评分对比分析', progress_report: '评审进度报告' };
+            var reportType = document.getElementById('customReportType').value;
+            filename = '自定义报表_' + (reportTypeMap[reportType] || '报表');
+        }
+
+        if (data.length === 0) { showToast('暂无数据可导出', 'warning'); return; }
+
+        if (typeof XLSX === 'undefined') { showToast('Excel组件加载中，请稍后重试', 'warning'); return; }
+
+        const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, '数据');
+        XLSX.writeFile(wb, filename + '.xlsx');
+        showToast('导出成功', 'success');
+    } catch(e) { showToast('导出失败', 'error'); }
+}
+
+async function exportPDF() {
+    try {
+        if (typeof jspdf === 'undefined' && typeof jsPDF === 'undefined') {
+            showToast('PDF组件加载中，请稍后重试', 'warning');
+            return;
+        }
+        const el = document.getElementById('statsOverview');
+        const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+        const imgData = canvas.toDataURL('image/png');
+        const JsPDF = jspdf?.jsPDF || window.jspdf?.jsPDF || jsPDF;
+        const pdf = new JsPDF('l', 'mm', 'a4');
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const imgWidth = pageWidth - 20;
+        const imgHeight = (canvas.height * imgWidth) / canvas.width;
+        pdf.addImage(imgData, 'PNG', 10, 10, imgWidth, Math.min(imgHeight, pageHeight - 20));
+        pdf.save('统计报告.pdf');
+        showToast('PDF导出成功', 'success');
+    } catch(e) { showToast('PDF导出失败，请稍后重试', 'error'); }
+}
+
+var customReportData = [];
+
+async function loadCustomProjectFilter() {
+    try {
+        const res = await api.getProjects({ page: 1, size: 100 });
+        const projects = res.data.records || [];
+        var select = document.getElementById('customProjectFilter');
+        select.innerHTML = '<option value="">全部项目</option>' + projects.map(function(p) {
+            return '<option value="' + p.id + '">' + escapeHtml(p.name) + '</option>';
+        }).join('');
+    } catch(e) {}
+}
+
+function toggleCustomFields() {}
+
+async function generateCustomReport() {
+    var type = document.getElementById('customReportType').value;
+    var projectFilter = document.getElementById('customProjectFilter').value;
+    var statusFilter = document.getElementById('customStatusFilter').value;
+    var content = document.getElementById('customReportContent');
+    content.innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);">生成中...</div>';
+    customReportData = [];
+
+    try {
+        var projectsRes = await api.getProjects({ page: 1, size: 100 });
+        var projects = projectsRes.data.records || [];
+        if (projectFilter) projects = projects.filter(function(p) { return String(p.id) === projectFilter; });
+        if (statusFilter) projects = projects.filter(function(p) { return p.status === statusFilter; });
+
+        if (type === 'project_scores') {
+            await renderProjectScoresReport(projects, content);
+        } else if (type === 'expert_detail') {
+            await renderExpertDetailReport(projects, content);
+        } else if (type === 'score_comparison') {
+            await renderScoreComparisonReport(projects, content);
+        } else if (type === 'progress_report') {
+            renderProgressReport(projects, content);
+        }
+    } catch(e) {
+        content.innerHTML = '<div class="empty-state" style="padding:40px;"><h4>生成报表失败</h4></div>';
+    }
+}
+
+async function renderProjectScoresReport(projects, container) {
+    var rows = [];
+    for (var i = 0; i < projects.length; i++) {
+        var p = projects[i];
+        try {
+            var res = await api.getProjectScores(p.id);
+            var scores = res.data || [];
+            var approved = scores.filter(function(s) { return s.status === 'APPROVED'; });
+            var totalScore = approved.reduce(function(sum, s) { return sum + (s.score || 0); }, 0);
+            var avgScore = approved.length > 0 ? (totalScore / approved.length).toFixed(2) : '-';
+            rows.push({ name: p.name, status: p.status, expertCount: p.expertCount || 0, completedCount: p.completedCount || 0, approvedCount: approved.length, avgScore: avgScore });
+        } catch(e) {
+            rows.push({ name: p.name, status: p.status, expertCount: p.expertCount || 0, completedCount: p.completedCount || 0, approvedCount: 0, avgScore: '-' });
+        }
+    }
+    customReportData = rows.map(function(r) { return { '项目名称': r.name, '状态': r.status, '专家数': r.expertCount, '已完成': r.completedCount, '已审核评分数': r.approvedCount, '平均分': r.avgScore }; });
+    var statusMap = { DRAFT: '草稿', ACTIVE: '进行中', COMPLETED: '已完成', ARCHIVED: '已归档' };
+    container.innerHTML = '<table><thead><tr><th>项目名称</th><th>状态</th><th>专家数</th><th>已完成</th><th>已审核评分数</th><th>平均分</th></tr></thead><tbody>' +
+        rows.map(function(r) { return '<tr><td>' + escapeHtml(r.name) + '</td><td>' + (statusMap[r.status] || r.status) + '</td><td>' + r.expertCount + '</td><td>' + r.completedCount + '</td><td>' + r.approvedCount + '</td><td><strong>' + r.avgScore + '</strong></td></tr>'; }).join('') +
+        '</tbody></table>';
+    if (rows.length === 0) container.innerHTML = '<div class="empty-state" style="padding:40px;"><h4>暂无数据</h4></div>';
+}
+
+async function renderExpertDetailReport(projects, container) {
+    var rows = [];
+    for (var i = 0; i < projects.length; i++) {
+        var p = projects[i];
+        try {
+            var res = await api.getProjectScores(p.id);
+            var scores = res.data || [];
+            scores.forEach(function(s) {
+                rows.push({ projectName: p.name, expertName: s.expertName || '-', scoreItemName: s.scoreItemName || '-', score: s.score, maxScore: s.maxScore, status: s.status, comment: s.comment || '' });
+            });
+        } catch(e) {}
+    }
+    customReportData = rows.map(function(r) { return { '项目': r.projectName, '专家': r.expertName, '评分项': r.scoreItemName, '得分': r.score, '满分': r.maxScore, '状态': r.status, '评语': r.comment }; });
+    var statusMap = { DRAFT: '草稿', SUBMITTED: '已提交', APPROVED: '已审核', REJECTED: '已驳回' };
+    container.innerHTML = '<table><thead><tr><th>项目</th><th>专家</th><th>评分项</th><th>得分</th><th>满分</th><th>状态</th><th>评语</th></tr></thead><tbody>' +
+        rows.map(function(r) { return '<tr><td>' + escapeHtml(r.projectName) + '</td><td>' + escapeHtml(r.expertName) + '</td><td>' + escapeHtml(r.scoreItemName) + '</td><td><strong>' + (r.score != null ? r.score : '-') + '</strong></td><td>' + r.maxScore + '</td><td>' + (statusMap[r.status] || r.status) + '</td><td style="max-width:200px;">' + escapeHtml(r.comment) + '</td></tr>'; }).join('') +
+        '</tbody></table>';
+    if (rows.length === 0) container.innerHTML = '<div class="empty-state" style="padding:40px;"><h4>暂无评分数据</h4></div>';
+}
+
+async function renderScoreComparisonReport(projects, container) {
+    var chartData = [];
+    for (var i = 0; i < projects.length; i++) {
+        var p = projects[i];
+        try {
+            var res = await api.getProjectScores(p.id);
+            var scores = res.data || [];
+            var approved = scores.filter(function(s) { return s.status === 'APPROVED' && s.score != null; });
+            if (approved.length > 0) {
+                var total = approved.reduce(function(sum, s) { return sum + s.score; }, 0);
+                var max = Math.max.apply(null, approved.map(function(s) { return s.score; }));
+                var min = Math.min.apply(null, approved.map(function(s) { return s.score; }));
+                chartData.push({ name: p.name, avg: (total / approved.length).toFixed(2), max: max, min: min });
+            }
+        } catch(e) {}
+    }
+    customReportData = chartData.map(function(d) { return { '项目': d.name, '平均分': d.avg, '最高分': d.max, '最低分': d.min }; });
+    container.innerHTML = '<div id="customComparisonChart" style="width:100%;height:400px;"></div>';
+    if (chartData.length > 0 && typeof echarts !== 'undefined') {
+        var chart = echarts.init(document.getElementById('customComparisonChart'));
+        chart.setOption({
+            tooltip: { trigger: 'axis' },
+            legend: { data: ['平均分', '最高分', '最低分'] },
+            grid: { left: 60, right: 30, top: 40, bottom: 60 },
+            xAxis: { type: 'category', data: chartData.map(function(d) { return d.name; }), axisLabel: { rotate: 30, fontSize: 12 } },
+            yAxis: { type: 'value', name: '分数' },
+            series: [
+                { name: '平均分', type: 'bar', data: chartData.map(function(d) { return d.avg; }), itemStyle: { color: '#2563eb' } },
+                { name: '最高分', type: 'line', data: chartData.map(function(d) { return d.max; }), lineStyle: { color: '#16a34a' }, itemStyle: { color: '#16a34a' } },
+                { name: '最低分', type: 'line', data: chartData.map(function(d) { return d.min; }), lineStyle: { color: '#dc2626' }, itemStyle: { color: '#dc2626' } }
+            ]
+        });
+        window.addEventListener('resize', function() { chart.resize(); });
+    } else if (chartData.length === 0) {
+        container.innerHTML = '<div class="empty-state" style="padding:40px;"><h4>暂无已审核评分数据</h4></div>';
+    }
+}
+
+function renderProgressReport(projects, container) {
+    var statusMap = { DRAFT: '草稿', ACTIVE: '进行中', COMPLETED: '已完成', ARCHIVED: '已归档' };
+    customReportData = projects.map(function(p) {
+        var rate = p.expertCount > 0 ? ((p.completedCount || 0) / p.expertCount * 100).toFixed(1) : '0';
+        return { '项目名称': p.name, '状态': statusMap[p.status] || p.status, '专家数': p.expertCount || 0, '已完成': p.completedCount || 0, '完成率': rate + '%' };
+    });
+    container.innerHTML = '<table><thead><tr><th>项目名称</th><th>状态</th><th>专家数</th><th>已完成</th><th>完成率</th><th>进度</th></tr></thead><tbody>' +
+        projects.map(function(p) {
+            var rate = p.expertCount > 0 ? ((p.completedCount || 0) / p.expertCount * 100) : 0;
+            return '<tr><td>' + escapeHtml(p.name) + '</td><td>' + (statusMap[p.status] || p.status) + '</td><td>' + (p.expertCount || 0) + '</td><td>' + (p.completedCount || 0) + '</td><td>' + rate.toFixed(1) + '%</td><td><div class="progress-bar" style="min-width:100px;"><div class="progress-fill" style="width:' + rate + '%;"></div></div></td></tr>';
+        }).join('') + '</tbody></table>';
+    if (projects.length === 0) container.innerHTML = '<div class="empty-state" style="padding:40px;"><h4>暂无项目数据</h4></div>';
+}
+</script>

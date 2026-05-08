@@ -1,0 +1,394 @@
+<!-- Scoring Page -->
+<div class="toolbar">
+    <div class="toolbar-left">
+        <select class="filter-select" id="scoringProjectSelect" onchange="loadScoringProject()" style="min-width:280px;">
+            <option value="">请选择评审项目</option>
+        </select>
+    </div>
+    <div class="toolbar-right" id="scoringActions"></div>
+</div>
+
+<div id="scoringContent">
+    <div class="empty-state" style="padding:60px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <h4>请选择一个评审项目</h4>
+        <p>选择项目后可以进行评分操作</p>
+    </div>
+</div>
+
+<!-- Score Review Modal (Admin) -->
+<div class="modal-overlay" id="scoreReviewModal">
+    <div class="modal modal-lg">
+        <div class="modal-header">
+            <h3>评分审核</h3>
+            <button class="modal-close" onclick="document.getElementById('scoreReviewModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="table-container">
+                <table>
+                    <thead><tr><th>评分项</th><th>专家</th><th>评分</th><th>满分</th><th>评语</th><th>状态</th><th>操作</th></tr></thead>
+                    <tbody id="scoreReviewBody"></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-outline" onclick="document.getElementById('scoreReviewModal').classList.remove('active')">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- Score History Modal -->
+<div class="modal-overlay" id="scoreHistoryModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>评分修改历史</h3>
+            <button class="modal-close" onclick="document.getElementById('scoreHistoryModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body" id="scoreHistoryContent"></div>
+        <div class="modal-footer">
+            <button class="btn btn-outline" onclick="document.getElementById('scoreHistoryModal').classList.remove('active')">关闭</button>
+        </div>
+    </div>
+</div>
+
+<!-- Reject Reason Modal -->
+<div class="modal-overlay" id="rejectModal">
+    <div class="modal" style="width:400px;">
+        <div class="modal-header">
+            <h3>驳回原因</h3>
+            <button class="modal-close" onclick="document.getElementById('rejectModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="rejectRecordId">
+            <div class="form-group">
+                <label>请输入驳回原因</label>
+                <textarea class="form-control" id="rejectReason" rows="3" placeholder="请填写驳回原因"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-outline" onclick="document.getElementById('rejectModal').classList.remove('active')">取消</button>
+            <button class="btn btn-danger" onclick="confirmReject()">确定驳回</button>
+        </div>
+    </div>
+</div>
+
+<script>
+var currentScoringProjectId = null;
+
+(async function() {
+    const user = getCurrentUser();
+    try {
+        const res = await api.getProjects({ page: 1, size: 100 });
+        const select = document.getElementById('scoringProjectSelect');
+        (res.data.records || []).forEach(p => {
+            if (p.status === 'ACTIVE' || p.status === 'COMPLETED') {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = p.name + (p.status === 'COMPLETED' ? ' (已完成)' : '');
+                select.appendChild(opt);
+            }
+        });
+    } catch(e) {}
+})();
+
+window.loadProjectForScoring = function(id) {
+    document.getElementById('scoringProjectSelect').value = id;
+    loadScoringProject();
+};
+
+async function loadScoringProject() {
+    const projectId = document.getElementById('scoringProjectSelect').value;
+    if (!projectId) {
+        document.getElementById('scoringContent').innerHTML = `<div class="empty-state" style="padding:60px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <h4>请选择一个评审项目</h4><p>选择项目后可以进行评分操作</p></div>`;
+        document.getElementById('scoringActions').innerHTML = '';
+        return;
+    }
+
+    currentScoringProjectId = projectId;
+    const user = getCurrentUser();
+
+    try {
+        if (user.role === 'EXPERT') {
+            const res = await api.getScoreBoard(projectId);
+            renderExpertScoring(res.data, projectId);
+        } else if (user.role === 'ADMIN') {
+            const res = await api.getScoreBoard(projectId);
+            renderExpertScoring(res.data, projectId);
+            const actions = document.getElementById('scoringActions');
+            actions.innerHTML += ` <button class="btn btn-outline" onclick="openScoreReview(${projectId})">评分审核</button>`;
+        } else {
+            const res = await api.getProjectScores(projectId);
+            renderViewScoring(res.data);
+        }
+    } catch(e) {}
+}
+
+function renderExpertScoring(items, projectId) {
+    const content = document.getElementById('scoringContent');
+    const allSubmitted = items.every(i => i.status === 'SUBMITTED' || i.status === 'APPROVED');
+    const allApproved = items.every(i => i.status === 'APPROVED');
+
+    let html = '';
+    items.forEach(item => {
+        const isEditable = item.status !== 'SUBMITTED' && item.status !== 'APPROVED';
+        html += `<div class="score-panel">
+            <div class="score-panel-header">
+                <div>
+                    <h4>${escapeHtml(item.name)}</h4>
+                    <p style="font-size:13px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(item.description || '')}</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;">
+                    ${formatStatus(item.status)}
+                    ${item.recordId ? `<button class="btn btn-outline btn-sm" onclick="viewHistory(${item.recordId})">历史</button>` : ''}
+                </div>
+            </div>
+            <div class="score-input-group">
+                <input type="number" class="score-input" id="score_${item.scoreItemId}"
+                    value="${item.score !== null ? item.score : ''}"
+                    min="0" max="${item.maxScore}" step="0.1"
+                    ${isEditable ? '' : 'disabled'}
+                    onchange="autoSaveScore(${projectId}, ${item.scoreItemId}, this.value, ${item.maxScore})">
+                <span class="score-max">/ ${item.maxScore}</span>
+            </div>
+            <div class="form-group" style="margin-top:12px;margin-bottom:0;">
+                <textarea class="form-control" id="comment_${item.scoreItemId}" rows="2"
+                    placeholder="请输入评语（选填）" ${isEditable ? '' : 'disabled'}>${escapeHtml(item.comment || '')}</textarea>
+            </div>
+        </div>`;
+    });
+
+    content.innerHTML = html;
+
+    const actions = document.getElementById('scoringActions');
+    if (!allSubmitted) {
+        actions.innerHTML = `<button class="btn btn-primary" onclick="submitAllScores(${projectId})">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+            提交评分
+        </button>`;
+    } else if (allApproved) {
+        actions.innerHTML = '<span class="badge badge-success" style="font-size:14px;padding:6px 16px;">全部评分已审核通过</span>';
+    } else {
+        actions.innerHTML = '<span class="badge badge-info" style="font-size:14px;padding:6px 16px;">评分已提交，等待审核</span>';
+    }
+}
+
+async function autoSaveScore(projectId, scoreItemId, value, maxScore) {
+    if (value === '') return;
+    const score = parseFloat(value);
+    if (isNaN(score) || score < 0 || score > maxScore) {
+        showToast(`评分需在0到${maxScore}之间`, 'warning');
+        return;
+    }
+    const comment = document.getElementById(`comment_${scoreItemId}`).value.trim();
+    try {
+        await api.saveScore(projectId, { scoreItemId, score, comment });
+        showToast('评分已保存', 'success');
+    } catch(e) {}
+}
+
+async function submitAllScores(projectId) {
+    showConfirm('提交评分', '提交后将无法修改，确定提交所有评分吗？', async () => {
+        try {
+            await api.submitScores(projectId);
+            showToast('评分提交成功', 'success');
+            loadScoringProject();
+        } catch(e) {}
+    });
+}
+
+async function renderAdminScoring(projectId) {
+    const content = document.getElementById('scoringContent');
+    const actions = document.getElementById('scoringActions');
+    actions.innerHTML = `<button class="btn btn-primary btn-sm" onclick="openScoreReview(${projectId})">评分审核</button>`;
+
+    try {
+        const [projectRes, scoresRes] = await Promise.all([
+            api.getProject(projectId),
+            api.getProjectScores(projectId)
+        ]);
+
+        const project = projectRes.data;
+        const scores = scoresRes.data || [];
+
+        let html = `<div class="card" style="margin-bottom:20px;">
+            <div class="card-header"><h3>${escapeHtml(project.name)}</h3></div>
+            <div class="card-body">
+                <p style="color:var(--text-secondary);margin-bottom:12px;">${escapeHtml(project.description || '')}</p>
+                <div style="display:flex;gap:24px;">
+                    <div><strong>状态:</strong> ${formatStatus(project.status)}</div>
+                    <div><strong>总分:</strong> ${project.totalScore}</div>
+                    <div><strong>专家数:</strong> ${(project.experts || []).length}</div>
+                </div>
+            </div>
+        </div>`;
+
+        // Group scores by expert
+        const expertScores = {};
+        scores.forEach(s => {
+            if (!expertScores[s.expertId]) expertScores[s.expertId] = { name: s.expertName, records: [] };
+            expertScores[s.expertId].records.push(s);
+        });
+
+        Object.entries(expertScores).forEach(([expertId, data]) => {
+            const total = data.records.reduce((sum, r) => sum + (r.score || 0), 0);
+            html += `<div class="card" style="margin-bottom:12px;">
+                <div class="card-header">
+                    <h3 style="font-size:15px;">${escapeHtml(data.name)} - 总分: ${total.toFixed(1)}</h3>
+                </div>
+                <div class="card-body" style="padding:0;">
+                    <table><thead><tr><th>评分项</th><th>评分</th><th>满分</th><th>评语</th><th>状态</th></tr></thead>
+                    <tbody>${data.records.map(r => `<tr>
+                        <td>${escapeHtml(r.scoreItemName || '')}</td>
+                        <td><strong>${r.score !== null ? r.score : '-'}</strong></td>
+                        <td>${r.maxScore || '-'}</td>
+                        <td style="max-width:200px;">${escapeHtml(r.comment || '-')}</td>
+                        <td>${formatStatus(r.status)}</td>
+                    </tr>`).join('')}</tbody></table>
+                </div>
+            </div>`;
+        });
+
+        if (Object.keys(expertScores).length === 0) {
+            html += '<div class="empty-state"><h4>暂无评分记录</h4><p>等待专家提交评分</p></div>';
+        }
+
+        content.innerHTML = html;
+    } catch(e) {}
+}
+
+function renderViewScoring(scores) {
+    const content = document.getElementById('scoringContent');
+    document.getElementById('scoringActions').innerHTML = '';
+
+    if (!scores || scores.length === 0) {
+        content.innerHTML = '<div class="empty-state"><h4>暂无评分数据</h4></div>';
+        return;
+    }
+
+    content.innerHTML = `<div class="card"><div class="card-body" style="padding:0;">
+        <table><thead><tr><th>评分项</th><th>专家</th><th>评分</th><th>满分</th><th>状态</th><th>提交时间</th></tr></thead>
+        <tbody>${scores.map(s => `<tr>
+            <td>${escapeHtml(s.scoreItemName || '')}</td>
+            <td>${escapeHtml(s.expertName || '')}</td>
+            <td><strong>${s.score !== null ? s.score : '-'}</strong></td>
+            <td>${s.maxScore || '-'}</td>
+            <td>${formatStatus(s.status)}</td>
+            <td style="color:var(--text-secondary);">${formatDate(s.submitTime)}</td>
+        </tr>`).join('')}</tbody></table>
+    </div></div>`;
+}
+
+async function openScoreReview(projectId) {
+    try {
+        const res = await api.getProjectScores(projectId);
+        const scores = res.data || [];
+        const submitted = scores.filter(s => s.status === 'SUBMITTED');
+
+        if (submitted.length === 0) {
+            showToast('暂无待审核的评分', 'info');
+            return;
+        }
+
+        const tbody = document.getElementById('scoreReviewBody');
+        tbody.innerHTML = submitted.map(s => `<tr>
+            <td>${escapeHtml(s.scoreItemName || '')}</td>
+            <td>${escapeHtml(s.expertName || '')}</td>
+            <td><strong>${s.score}</strong></td>
+            <td>${s.maxScore}</td>
+            <td style="max-width:150px;">${escapeHtml(s.comment || '-')}</td>
+            <td>${formatStatus(s.status)}</td>
+            <td>
+                <div class="btn-group">
+                    <button class="btn btn-success btn-sm" onclick="approveScore(${s.id})">通过</button>
+                    <button class="btn btn-danger btn-sm" onclick="openRejectModal(${s.id})">驳回</button>
+                </div>
+            </td>
+        </tr>`).join('');
+
+        document.getElementById('scoreReviewModal').classList.add('active');
+    } catch(e) {}
+}
+
+async function approveScore(recordId) {
+    try {
+        await api.approveScore(recordId);
+        showToast('评分已通过', 'success');
+        loadScoringProject();
+        await refreshScoreReview();
+    } catch(e) {}
+}
+
+function openRejectModal(recordId) {
+    document.getElementById('rejectRecordId').value = recordId;
+    document.getElementById('rejectReason').value = '';
+    document.getElementById('rejectModal').classList.add('active');
+}
+
+async function confirmReject() {
+    const recordId = document.getElementById('rejectRecordId').value;
+    const reason = document.getElementById('rejectReason').value.trim();
+    try {
+        await api.rejectScore(recordId, reason);
+        showToast('评分已驳回', 'success');
+        document.getElementById('rejectModal').classList.remove('active');
+        loadScoringProject();
+        await refreshScoreReview();
+    } catch(e) {}
+}
+
+async function refreshScoreReview() {
+    try {
+        const res = await api.getProjectScores(currentScoringProjectId);
+        const scores = res.data || [];
+        const submitted = scores.filter(s => s.status === 'SUBMITTED');
+        if (submitted.length === 0) {
+            document.getElementById('scoreReviewModal').classList.remove('active');
+            showToast('所有评分已审核完毕', 'info');
+            return;
+        }
+        const tbody = document.getElementById('scoreReviewBody');
+        tbody.innerHTML = submitted.map(s => `<tr>
+            <td>${escapeHtml(s.scoreItemName || '')}</td>
+            <td>${escapeHtml(s.expertName || '')}</td>
+            <td><strong>${s.score}</strong></td>
+            <td>${s.maxScore}</td>
+            <td style="max-width:150px;">${escapeHtml(s.comment || '-')}</td>
+            <td>${formatStatus(s.status)}</td>
+            <td>
+                <div class="btn-group">
+                    <button class="btn btn-success btn-sm" onclick="approveScore(${s.id})">通过</button>
+                    <button class="btn btn-danger btn-sm" onclick="openRejectModal(${s.id})">驳回</button>
+                </div>
+            </td>
+        </tr>`).join('');
+    } catch(e) {}
+}
+
+async function viewHistory(recordId) {
+    try {
+        const res = await api.getScoreHistory(recordId);
+        const histories = res.data || [];
+        const content = document.getElementById('scoreHistoryContent');
+
+        if (histories.length === 0) {
+            content.innerHTML = '<div class="empty-state" style="padding:24px;"><p>暂无修改历史</p></div>';
+        } else {
+            content.innerHTML = histories.map(h => `
+                <div style="padding:12px;border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;">
+                    <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                        <strong>${escapeHtml(h.operatorName)}</strong>
+                        <span style="color:var(--text-muted);font-size:13px;">${formatDate(h.createTime)}</span>
+                    </div>
+                    <div style="font-size:13px;">
+                        评分: <span style="color:var(--danger);">${h.oldScore}</span> → <span style="color:var(--success);">${h.newScore}</span>
+                    </div>
+                    ${h.changeReason ? `<div style="font-size:13px;color:var(--text-secondary);margin-top:4px;">原因: ${escapeHtml(h.changeReason)}</div>` : ''}
+                </div>`).join('');
+        }
+
+        document.getElementById('scoreHistoryModal').classList.add('active');
+    } catch(e) {}
+}
+</script>

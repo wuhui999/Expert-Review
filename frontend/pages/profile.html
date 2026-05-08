@@ -1,0 +1,219 @@
+<!-- Profile Page -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+    <!-- Profile Info -->
+    <div class="card">
+        <div class="card-header"><h3>个人信息</h3></div>
+        <div class="card-body">
+            <form id="profileForm">
+                <div class="form-group">
+                    <label>用户名</label>
+                    <input type="text" class="form-control" id="profileUsername" disabled>
+                </div>
+                <div class="form-group">
+                    <label>角色</label>
+                    <input type="text" class="form-control" id="profileRole" disabled>
+                </div>
+                <div class="form-group">
+                    <label>真实姓名</label>
+                    <input type="text" class="form-control" id="profileRealName" placeholder="请输入真实姓名">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>邮箱</label>
+                        <input type="text" class="form-control" id="profileEmail" placeholder="选填">
+                        <div class="form-error" id="profileEmailError"></div>
+                    </div>
+                    <div class="form-group">
+                        <label>手机号</label>
+                        <input type="text" class="form-control" id="profilePhone" placeholder="选填">
+                        <div class="form-error" id="profilePhoneError"></div>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary">保存修改</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Change Password -->
+    <div class="card">
+        <div class="card-header"><h3>修改密码</h3></div>
+        <div class="card-body">
+            <form id="passwordForm">
+                <div class="form-group">
+                    <label>原密码 <span class="required">*</span></label>
+                    <input type="password" class="form-control" id="oldPassword" placeholder="请输入原密码" autocomplete="current-password">
+                    <div class="form-error" id="oldPasswordError"></div>
+                </div>
+                <div class="form-group">
+                    <label>新密码 <span class="required">*</span></label>
+                    <input type="password" class="form-control" id="newPassword" placeholder="至少6个字符" autocomplete="new-password">
+                    <div class="form-error" id="newPasswordError"></div>
+                </div>
+                <div class="form-group">
+                    <label>确认新密码 <span class="required">*</span></label>
+                    <input type="password" class="form-control" id="confirmNewPassword" placeholder="再次输入新密码" autocomplete="new-password">
+                    <div class="form-error" id="confirmNewPasswordError"></div>
+                </div>
+                <button type="submit" class="btn btn-primary">修改密码</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Notifications -->
+<div class="card" style="margin-top:20px;">
+    <div class="card-header">
+        <h3>我的通知</h3>
+        <div class="btn-group">
+            <button class="btn btn-outline btn-sm" onclick="markAllNotifRead()">全部已读</button>
+        </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+        <div id="notificationsContainer">
+            <div style="text-align:center;padding:24px;color:var(--text-muted);">加载中...</div>
+        </div>
+    </div>
+</div>
+<div class="pagination" id="notifPagination"></div>
+
+<script>
+(async function() {
+    try {
+        const res = await api.getCurrentUser();
+        const u = res.data;
+        document.getElementById('profileUsername').value = u.username;
+        document.getElementById('profileRole').value = formatRoleText(u.role);
+        document.getElementById('profileRealName').value = u.realName || '';
+        document.getElementById('profileEmail').value = u.email || '';
+        document.getElementById('profilePhone').value = u.phone || '';
+    } catch(e) {}
+
+    loadNotifications(1);
+})();
+
+document.getElementById('profileForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    clearProfileErrors();
+
+    const email = document.getElementById('profileEmail').value.trim();
+    const phone = document.getElementById('profilePhone').value.trim();
+
+    if (email && !validateEmail(email)) {
+        showProfileError('profileEmail', '邮箱格式不正确');
+        return;
+    }
+    if (phone && !validatePhone(phone)) {
+        showProfileError('profilePhone', '手机号格式不正确');
+        return;
+    }
+
+    const data = {
+        realName: document.getElementById('profileRealName').value.trim(),
+        email,
+        phone
+    };
+
+    try {
+        await api.updateProfile(data);
+        showToast('个人信息更新成功', 'success');
+
+        // Sync header
+        const user = getCurrentUser();
+        user.realName = data.realName;
+        user.email = data.email;
+        user.phone = data.phone;
+        localStorage.setItem('user', JSON.stringify(user));
+        renderHeader(user);
+    } catch(e) {}
+});
+
+document.getElementById('passwordForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    clearProfileErrors();
+
+    const oldPassword = document.getElementById('oldPassword').value;
+    const newPassword = document.getElementById('newPassword').value;
+    const confirmNewPassword = document.getElementById('confirmNewPassword').value;
+    let valid = true;
+
+    if (!oldPassword) { showProfileError('oldPassword', '请输入原密码'); valid = false; }
+    if (!newPassword || newPassword.length < 6) { showProfileError('newPassword', '新密码至少6个字符'); valid = false; }
+    if (newPassword !== confirmNewPassword) { showProfileError('confirmNewPassword', '两次密码不一致'); valid = false; }
+    if (!valid) return;
+
+    try {
+        await api.changePassword({ oldPassword, newPassword });
+        showToast('密码修改成功', 'success');
+        document.getElementById('oldPassword').value = '';
+        document.getElementById('newPassword').value = '';
+        document.getElementById('confirmNewPassword').value = '';
+    } catch(e) {}
+});
+
+async function loadNotifications(page) {
+    try {
+        const res = await api.getNotifications({ page, size: 10 });
+        const data = res.data;
+        const container = document.getElementById('notificationsContainer');
+
+        if (!data.records || data.records.length === 0) {
+            container.innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-muted);">暂无通知</div>';
+        } else {
+            container.innerHTML = data.records.map(n => {
+                const typeIcons = {
+                    INFO: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#2563eb" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+                    WARNING: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#d97706" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+                    ERROR: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#dc2626" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>'
+                };
+                return `<div style="display:flex;align-items:flex-start;gap:12px;padding:14px 20px;border-bottom:1px solid var(--border);${n.isRead ? 'opacity:0.7;' : 'background:#f8fafc;'}cursor:pointer;" onclick="markNotifRead(${n.id}, this)">
+                    <div style="flex-shrink:0;margin-top:2px;">${typeIcons[n.type] || typeIcons.INFO}</div>
+                    <div style="flex:1;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                            <strong style="font-size:14px;">${escapeHtml(n.title)}</strong>
+                            ${n.isRead === 0 ? '<span class="badge badge-primary" style="font-size:11px;">未读</span>' : ''}
+                        </div>
+                        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">${escapeHtml(n.content)}</p>
+                        <span style="font-size:12px;color:var(--text-muted);">${formatDate(n.createTime)}</span>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        renderPagination('notifPagination', data.current, data.total, data.size, 'loadNotifications');
+    } catch(e) {}
+}
+
+async function markNotifRead(id, el) {
+    try {
+        await api.markAsRead(id);
+        el.style.opacity = '0.7';
+        el.style.background = 'transparent';
+        const badge = el.querySelector('.badge');
+        if (badge) badge.remove();
+        loadUnreadCount();
+    } catch(e) {}
+}
+
+async function markAllNotifRead() {
+    try {
+        await api.markAllAsRead();
+        showToast('全部标记为已读', 'success');
+        loadNotifications(1);
+        loadUnreadCount();
+    } catch(e) {}
+}
+
+function showProfileError(fieldId, message) {
+    const group = document.getElementById(fieldId).closest('.form-group');
+    group.classList.add('has-error');
+    const errorEl = group.querySelector('.form-error');
+    if (errorEl) { errorEl.textContent = message; errorEl.style.display = 'block'; }
+}
+
+function clearProfileErrors() {
+    document.querySelectorAll('.form-group').forEach(g => {
+        g.classList.remove('has-error');
+        const err = g.querySelector('.form-error');
+        if (err) err.style.display = 'none';
+    });
+}
+</script>

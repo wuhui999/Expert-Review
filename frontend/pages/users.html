@@ -1,0 +1,225 @@
+<!-- Users Page -->
+<div class="toolbar">
+    <div class="toolbar-left">
+        <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" id="userSearch" placeholder="搜索用户名/姓名/邮箱..." onkeyup="if(event.key==='Enter')loadUsers(1)">
+        </div>
+        <select class="filter-select" id="userRoleFilter" onchange="loadUsers(1)">
+            <option value="">全部角色</option>
+            <option value="ADMIN">管理员</option>
+            <option value="EXPERT">专家</option>
+            <option value="USER">普通用户</option>
+        </select>
+        <select class="filter-select" id="userStatusFilter" onchange="loadUsers(1)">
+            <option value="">全部状态</option>
+            <option value="1">启用</option>
+            <option value="0">禁用</option>
+        </select>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body" style="padding:0;">
+        <div class="table-container">
+            <table>
+                <thead><tr>
+                    <th>用户名</th><th>真实姓名</th><th>邮箱</th><th>手机号</th>
+                    <th>角色</th><th>状态</th><th>创建时间</th><th>操作</th>
+                </tr></thead>
+                <tbody id="usersBody"><tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-muted);">加载中...</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<div class="pagination" id="usersPagination"></div>
+
+<!-- Edit User Modal -->
+<div class="modal-overlay" id="userModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="userModalTitle">编辑用户</h3>
+            <button class="modal-close" onclick="closeUserModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="editUserId">
+            <div class="form-group">
+                <label>用户名</label>
+                <input type="text" class="form-control" id="editUsername" disabled>
+            </div>
+            <div class="form-group">
+                <label>真实姓名</label>
+                <input type="text" class="form-control" id="editRealName" placeholder="请输入真实姓名">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>邮箱</label>
+                    <input type="text" class="form-control" id="editEmail" placeholder="选填">
+                    <div class="form-error" id="editEmailError"></div>
+                </div>
+                <div class="form-group">
+                    <label>手机号</label>
+                    <input type="text" class="form-control" id="editPhone" placeholder="选填">
+                    <div class="form-error" id="editPhoneError"></div>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>角色</label>
+                    <select class="form-control" id="editRole">
+                        <option value="USER">普通用户</option>
+                        <option value="EXPERT">专家</option>
+                        <option value="ADMIN">管理员</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>状态</label>
+                    <select class="form-control" id="editStatus">
+                        <option value="1">启用</option>
+                        <option value="0">禁用</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-outline" onclick="closeUserModal()">取消</button>
+            <button class="btn btn-primary" onclick="saveUser()">保存</button>
+        </div>
+    </div>
+</div>
+
+<script>
+var userPage = 1;
+
+loadUsers(1);
+
+async function loadUsers(page) {
+    userPage = page;
+    const params = { page, size: 10 };
+    const keyword = document.getElementById('userSearch').value.trim();
+    const role = document.getElementById('userRoleFilter').value;
+    const status = document.getElementById('userStatusFilter').value;
+    if (keyword) params.keyword = keyword;
+    if (role) params.role = role;
+    if (status !== '') params.status = status;
+
+    try {
+        const res = await api.getUsers(params);
+        const data = res.data;
+        const tbody = document.getElementById('usersBody');
+        const currentUser = getCurrentUser();
+
+        if (!data.records || data.records.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="empty-state" style="padding:40px;">暂无用户数据</td></tr>';
+        } else {
+            tbody.innerHTML = data.records.map(u => {
+                const isSelf = u.id === currentUser.id;
+                const isAdmin = u.role === 'ADMIN';
+                return `<tr>
+                    <td><strong>${escapeHtml(u.username)}</strong>${isSelf ? ' <span class="badge badge-info">我</span>' : ''}</td>
+                    <td>${escapeHtml(u.realName || '-')}</td>
+                    <td>${escapeHtml(u.email || '-')}</td>
+                    <td>${escapeHtml(u.phone || '-')}</td>
+                    <td>${formatRole(u.role)}</td>
+                    <td>${u.status === 1 ? '<span class="badge badge-success">启用</span>' : '<span class="badge badge-danger">禁用</span>'}</td>
+                    <td style="font-size:13px;color:var(--text-secondary);">${formatDate(u.createTime)}</td>
+                    <td>
+                        <div class="btn-group">
+                            <button class="btn btn-outline btn-sm" onclick="editUser(${u.id})">编辑</button>
+                            <button class="btn btn-outline btn-sm" onclick="resetPwd(${u.id},'${escapeHtml(u.username)}')">重置密码</button>
+                            ${!isSelf ? `<button class="btn btn-danger btn-sm" onclick="delUser(${u.id},'${escapeHtml(u.username)}')">删除</button>` : ''}
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+        renderPagination('usersPagination', data.current, data.total, data.size, 'loadUsers');
+    } catch(e) {}
+}
+
+async function editUser(id) {
+    try {
+        const res = await api.getUser(id);
+        const u = res.data;
+        const currentUser = getCurrentUser();
+
+        document.getElementById('editUserId').value = u.id;
+        document.getElementById('editUsername').value = u.username;
+        document.getElementById('editRealName').value = u.realName || '';
+        document.getElementById('editEmail').value = u.email || '';
+        document.getElementById('editPhone').value = u.phone || '';
+        document.getElementById('editRole').value = u.role;
+        document.getElementById('editStatus').value = u.status;
+
+        // Admin cannot change own role or disable self
+        const isSelf = u.id === currentUser.id;
+        const isCurrentAdmin = currentUser.role === 'ADMIN';
+        document.getElementById('editRole').disabled = (isSelf && isCurrentAdmin);
+        document.getElementById('editStatus').disabled = isSelf;
+
+        document.getElementById('userModalTitle').textContent = '编辑用户 - ' + u.username;
+        document.getElementById('userModal').classList.add('active');
+    } catch(e) {}
+}
+
+function closeUserModal() { document.getElementById('userModal').classList.remove('active'); }
+
+async function saveUser() {
+    const id = document.getElementById('editUserId').value;
+    const email = document.getElementById('editEmail').value.trim();
+    const phone = document.getElementById('editPhone').value.trim();
+
+    // Clear errors
+    document.querySelectorAll('#userModal .form-group').forEach(g => g.classList.remove('has-error'));
+
+    if (email && !validateEmail(email)) {
+        document.getElementById('editEmail').closest('.form-group').classList.add('has-error');
+        document.getElementById('editEmailError').textContent = '邮箱格式不正确';
+        document.getElementById('editEmailError').style.display = 'block';
+        return;
+    }
+    if (phone && !validatePhone(phone)) {
+        document.getElementById('editPhone').closest('.form-group').classList.add('has-error');
+        document.getElementById('editPhoneError').textContent = '手机号格式不正确';
+        document.getElementById('editPhoneError').style.display = 'block';
+        return;
+    }
+
+    const data = {
+        realName: document.getElementById('editRealName').value.trim(),
+        email,
+        phone,
+        role: document.getElementById('editRole').value,
+        status: parseInt(document.getElementById('editStatus').value)
+    };
+
+    try {
+        await api.updateUser(id, data);
+        showToast('用户信息更新成功', 'success');
+        closeUserModal();
+        loadUsers(userPage);
+
+        // If editing self, update header
+        const currentUser = getCurrentUser();
+        if (parseInt(id) === currentUser.id) {
+            currentUser.realName = data.realName;
+            currentUser.email = data.email;
+            currentUser.phone = data.phone;
+            localStorage.setItem('user', JSON.stringify(currentUser));
+            renderHeader(currentUser);
+        }
+    } catch(e) {}
+}
+
+function resetPwd(id, username) {
+    showConfirm('重置密码', `确定要将用户"${username}"的密码重置为123456吗？`, async () => {
+        try { await api.resetPassword(id); showToast('密码已重置为123456', 'success'); } catch(e) {}
+    });
+}
+
+function delUser(id, username) {
+    showConfirm('删除用户', `确定要删除用户"${username}"吗？此操作不可恢复。`, async () => {
+        try { await api.deleteUser(id); showToast('用户删除成功', 'success'); loadUsers(userPage); } catch(e) {}
+    });
+}
+</script>

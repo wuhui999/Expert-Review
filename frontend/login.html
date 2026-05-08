@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>专家评审系统 - 登录</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="login-page">
+    <div class="login-container">
+        <div class="login-logo">
+            <div class="icon">
+                <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+            </div>
+            <h1>专家评审系统</h1>
+            <p>Expert Review Management System</p>
+        </div>
+
+        <div id="loginTab" class="tabs" style="margin-bottom:24px; border-bottom: 2px solid var(--border);">
+            <div class="tab-item active" data-tab="login">登录</div>
+            <div class="tab-item" data-tab="register">注册</div>
+        </div>
+
+        <!-- Login Form -->
+        <form id="loginForm">
+            <div class="form-group">
+                <label>用户名 <span class="required">*</span></label>
+                <input type="text" class="form-control" id="loginUsername" placeholder="请输入用户名" autocomplete="username">
+                <div class="form-error" id="loginUsernameError"></div>
+            </div>
+            <div class="form-group">
+                <label>密码 <span class="required">*</span></label>
+                <input type="password" class="form-control" id="loginPassword" placeholder="请输入密码" autocomplete="current-password">
+                <div class="form-error" id="loginPasswordError"></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block btn-lg" id="loginBtn" style="margin-top:8px;">
+                登录
+            </button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="registerForm" style="display:none;">
+            <div class="form-group">
+                <label>用户名 <span class="required">*</span></label>
+                <input type="text" class="form-control" id="regUsername" placeholder="3-50个字符" autocomplete="off">
+                <div class="form-error" id="regUsernameError"></div>
+            </div>
+            <div class="form-group">
+                <label>密码 <span class="required">*</span></label>
+                <input type="password" class="form-control" id="regPassword" placeholder="至少6个字符" autocomplete="new-password">
+                <div class="form-error" id="regPasswordError"></div>
+            </div>
+            <div class="form-group">
+                <label>确认密码 <span class="required">*</span></label>
+                <input type="password" class="form-control" id="regConfirmPassword" placeholder="再次输入密码" autocomplete="new-password">
+                <div class="form-error" id="regConfirmPasswordError"></div>
+            </div>
+            <div class="form-group">
+                <label>真实姓名</label>
+                <input type="text" class="form-control" id="regRealName" placeholder="选填">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>邮箱</label>
+                    <input type="text" class="form-control" id="regEmail" placeholder="选填" autocomplete="off">
+                    <div class="form-error" id="regEmailError"></div>
+                </div>
+                <div class="form-group">
+                    <label>手机号</label>
+                    <input type="text" class="form-control" id="regPhone" placeholder="选填" autocomplete="off">
+                    <div class="form-error" id="regPhoneError"></div>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block btn-lg" id="regBtn" style="margin-top:8px;">
+                注册
+            </button>
+        </form>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+<script src="/js/api.js?v=2"></script>
+<script>
+(function() {
+    // Tab switching
+    document.querySelectorAll('#loginTab .tab-item').forEach(tab => {
+        tab.addEventListener('click', function() {
+            document.querySelectorAll('#loginTab .tab-item').forEach(t => t.classList.remove('active'));
+            this.classList.add('active');
+            const target = this.dataset.tab;
+            document.getElementById('loginForm').style.display = target === 'login' ? 'block' : 'none';
+            document.getElementById('registerForm').style.display = target === 'register' ? 'block' : 'none';
+        });
+    });
+
+    // Login
+    document.getElementById('loginForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        clearErrors();
+        const username = document.getElementById('loginUsername').value.trim();
+        const password = document.getElementById('loginPassword').value.trim();
+        let valid = true;
+
+        if (!username) { showFieldError('loginUsername', '请输入用户名'); valid = false; }
+        if (!password) { showFieldError('loginPassword', '请输入密码'); valid = false; }
+        if (!valid) return;
+
+        const btn = document.getElementById('loginBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="loading-spinner"></span> 登录中...';
+
+        try {
+            const res = await api.login({ username, password });
+            setAuth(res.data.token, res.data.user);
+            showToast('登录成功', 'success');
+            setTimeout(() => { window.location.href = '/index.html'; }, 500);
+        } catch (err) {
+            // error handled by interceptor
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '登录';
+        }
+    });
+
+    // Register
+    document.getElementById('registerForm').addEventListener('submit', async function(e) {
+        e.preventDefault();
+        clearErrors();
+        const username = document.getElementById('regUsername').value.trim();
+        const password = document.getElementById('regPassword').value.trim();
+        const confirmPassword = document.getElementById('regConfirmPassword').value.trim();
+        const realName = document.getElementById('regRealName').value.trim();
+        const email = document.getElementById('regEmail').value.trim();
+        const phone = document.getElementById('regPhone').value.trim();
+        let valid = true;
+
+        if (!username || username.length < 3) { showFieldError('regUsername', '用户名至少3个字符'); valid = false; }
+        if (!password || password.length < 6) { showFieldError('regPassword', '密码至少6个字符'); valid = false; }
+        if (password !== confirmPassword) { showFieldError('regConfirmPassword', '两次密码不一致'); valid = false; }
+        if (email && !validateEmail(email)) { showFieldError('regEmail', '邮箱格式不正确'); valid = false; }
+        if (phone && !validatePhone(phone)) { showFieldError('regPhone', '手机号格式不正确'); valid = false; }
+        if (!valid) return;
+
+        const btn = document.getElementById('regBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="loading-spinner"></span> 注册中...';
+
+        try {
+            const res = await api.register({ username, password, realName, email, phone });
+            setAuth(res.data.token, res.data.user);
+            showToast('注册成功', 'success');
+            setTimeout(() => { window.location.href = '/index.html'; }, 500);
+        } catch (err) {
+            // error handled by interceptor
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '注册';
+        }
+    });
+
+    function showFieldError(fieldId, message) {
+        const group = document.getElementById(fieldId).closest('.form-group');
+        group.classList.add('has-error');
+        const errorEl = group.querySelector('.form-error');
+        if (errorEl) { errorEl.textContent = message; errorEl.style.display = 'block'; }
+    }
+
+    function clearErrors() {
+        document.querySelectorAll('.form-group').forEach(g => {
+            g.classList.remove('has-error');
+            const err = g.querySelector('.form-error');
+            if (err) err.style.display = 'none';
+        });
+    }
+
+    // If already logged in, redirect
+    if (getToken()) {
+        window.location.href = '/index.html';
+    }
+})();
+</script>
+</body>
+</html>
