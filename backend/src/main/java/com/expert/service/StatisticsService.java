@@ -286,6 +286,7 @@ public class StatisticsService {
                         new LambdaQueryWrapper<ScoreRecord>()
                                 .eq(ScoreRecord::getProjectId, p.getId())
                                 .eq(ScoreRecord::getScoreItemId, item.getId())
+                                .in(ScoreRecord::getStatus, "SUBMITTED", "APPROVED")
                                 .isNotNull(ScoreRecord::getScore));
                 if (records.size() >= 2) {
                     BigDecimal max = records.stream().map(ScoreRecord::getScore).max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);

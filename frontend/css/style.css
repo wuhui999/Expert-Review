@@ -534,6 +534,14 @@ tbody tr:last-child td { border-bottom: none; }
     transition: var(--transition);
 }
 .score-panel:hover { box-shadow: var(--shadow-md); }
+.score-panel-rejected {
+    border-color: var(--danger);
+    background: linear-gradient(135deg, #fff 0%, #fef2f2 100%);
+}
+.score-panel-rejected:hover {
+    border-color: var(--danger);
+    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.15);
+}
 .score-panel-header {
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 12px;

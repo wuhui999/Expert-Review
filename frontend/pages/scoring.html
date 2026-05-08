@@ -129,14 +129,43 @@ function renderExpertScoring(items, projectId) {
     const content = document.getElementById('scoringContent');
     const allSubmitted = items.every(i => i.status === 'SUBMITTED' || i.status === 'APPROVED');
     const allApproved = items.every(i => i.status === 'APPROVED');
+    const hasRejected = items.some(i => i.status === 'REJECTED');
+    const rejectedCount = items.filter(i => i.status === 'REJECTED').length;
+    const approvedCount = items.filter(i => i.status === 'APPROVED').length;
 
     let html = '';
+
+    if (hasRejected) {
+        html += `<div class="card" style="margin-bottom:20px;border-color:var(--danger);">
+            <div class="card-body" style="padding:16px;">
+                <div style="display:flex;align-items:flex-start;gap:12px;">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="var(--danger)" stroke-width="2" style="flex-shrink:0;margin-top:2px;">
+                        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+                        <line x1="12" y1="9" x2="12" y2="13"/>
+                        <line x1="12" y1="17" x2="12.01" y2="17"/>
+                    </svg>
+                    <div>
+                        <h4 style="color:var(--danger);margin-bottom:4px;">存在被驳回的评分</h4>
+                        <p style="color:var(--text-secondary);font-size:14px;margin:0;">
+                            您有 <strong style="color:var(--danger);">${rejectedCount}</strong> 条评分被驳回需要重新评分，
+                            <strong style="color:var(--success);">${approvedCount}</strong> 条评分已审核通过无需修改。
+                            请修改红色边框标记的评分项后重新提交。
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }
+
     items.forEach(item => {
         const isEditable = item.status !== 'SUBMITTED' && item.status !== 'APPROVED';
-        html += `<div class="score-panel">
+        const isRejected = item.status === 'REJECTED';
+        const panelClass = isRejected ? 'score-panel score-panel-rejected' : 'score-panel';
+        const statusLabel = isRejected ? '已驳回-请修改' : null;
+        html += `<div class="${panelClass}">
             <div class="score-panel-header">
                 <div>
-                    <h4>${escapeHtml(item.name)}</h4>
+                    <h4>${escapeHtml(item.name)} ${isRejected ? '<span style="color:var(--danger);font-size:12px;font-weight:normal;">(需重新评分)</span>' : ''}</h4>
                     <p style="font-size:13px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(item.description || '')}</p>
                 </div>
                 <div style="display:flex;align-items:center;gap:12px;">
@@ -163,9 +192,10 @@ function renderExpertScoring(items, projectId) {
 
     const actions = document.getElementById('scoringActions');
     if (!allSubmitted) {
+        let btnText = hasRejected ? '重新提交评分' : '提交评分';
         actions.innerHTML = `<button class="btn btn-primary" onclick="submitAllScores(${projectId})">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-            提交评分
+            ${btnText}
         </button>`;
     } else if (allApproved) {
         actions.innerHTML = '<span class="badge badge-success" style="font-size:14px;padding:6px 16px;">全部评分已审核通过</span>';
